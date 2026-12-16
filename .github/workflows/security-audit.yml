@@ -1,0 +1,37 @@
+name: Dependency security audit
+on:
+  push:
+    paths: ['.github/workflows/security-audit.yml','**/package.json']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [debug-fixed, federation-demo, performance]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Record audit without suppressing findings
+        run: |
+          mkdir -p audit-evidence
+          set +e
+          npm audit --json > audit-evidence/full.json
+          code=$?
+          npm audit --omit=dev --json > audit-evidence/runtime.json
+          runtime=$?
+          set -e
+          echo "AUDIT EXIT full=$code runtime=$runtime"
+          node -e "for(const f of ['full','runtime']){const r=require('./audit-evidence/'+f+'.json'); console.log('AUDIT SUMMARY '+f+' '+JSON.stringify(r.metadata?.vulnerabilities||r.error||{}));if(!r.metadata)process.exitCode=1;for(const [name,v] of Object.entries(r.vulnerabilities||{}))console.log('AUDIT FINDING '+name+' '+v.severity+' fix='+JSON.stringify(v.fixAvailable))}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-${{ matrix.project }}
+          path: ${{ matrix.project }}/audit-evidence/
